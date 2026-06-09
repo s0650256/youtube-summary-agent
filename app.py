@@ -9,21 +9,28 @@ load_dotenv()
 
 ANTHROPIC_API_KEY = os.getenv("ANTHROPIC_API_KEY")
 
-SUMMARY_PROMPT = """Du bist ein erfahrener Business-Analyst.
-Erstelle aus dem folgenden YouTube-Video-Transkript eine prägnante Management Summary auf Deutsch.
+SUMMARY_PROMPT = """Du bist ein erfahrener Business-Analyst und Kommunikationsexperte.
+Erstelle aus dem folgenden YouTube-Video-Transkript eine ausführliche Management Summary auf Deutsch.
 
 Struktur der Summary:
+
 ## Kernaussage
-Ein Satz, der das zentrale Thema des Videos beschreibt.
+2–3 Sätze, die das zentrale Thema, den Kontext und die Relevanz des Videos beschreiben.
 
 ## Wichtigste Erkenntnisse
-3–5 Bullet Points mit den zentralen Inhalten.
+5–8 ausführliche Bullet Points. Jeder Punkt enthält nicht nur die Aussage, sondern auch die Begründung oder den Beleg aus dem Video.
 
-## Details & Kontext
-Kompakte Zusammenfassung der wichtigsten Argumente, Daten und Beispiele (max. 200 Wörter).
+## Inhaltliche Vertiefung
+Ausführliche Zusammenfassung (400–600 Wörter) der wichtigsten Argumente, Daten, Beispiele und Zusammenhänge. Gehe auf die Logik und den roten Faden des Videos ein.
+
+## Zahlen & Fakten
+Alle konkreten Zahlen, Statistiken, Namen, Daten oder Quellen, die im Video genannt werden — als übersichtliche Liste.
+
+## Kritische Einordnung
+Kurze Einschätzung: Was ist stark an den Argumenten? Was fehlt oder könnte hinterfragt werden?
 
 ## Handlungsempfehlungen
-Was lässt sich aus diesem Video ableiten oder umsetzen?
+3–5 konkrete Maßnahmen oder Schlussfolgerungen, die sich aus dem Video ableiten lassen — mit kurzer Begründung jeweils.
 
 ---
 Transkript:
@@ -66,7 +73,7 @@ def summarize_with_claude(transcript: str) -> str:
 
     message = client.messages.create(
         model="claude-sonnet-4-6",
-        max_tokens=2048,
+        max_tokens=4096,
         messages=[{"role": "user", "content": prompt}],
     )
     return message.content[0].text
