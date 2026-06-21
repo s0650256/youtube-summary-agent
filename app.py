@@ -3,6 +3,7 @@ import re
 import streamlit as st
 from dotenv import load_dotenv
 from youtube_transcript_api import YouTubeTranscriptApi, NoTranscriptFound, TranscriptsDisabled
+from youtube_transcript_api.proxies import GenericProxyConfig
 import anthropic
 
 load_dotenv()
@@ -50,7 +51,12 @@ def extract_video_id(url: str):
 
 
 def fetch_transcript(video_id: str) -> str:
-    api = YouTubeTranscriptApi()
+    proxy_url = os.getenv("PROXY_URL")
+    if proxy_url:
+        proxy_config = GenericProxyConfig(http_url=proxy_url, https_url=proxy_url)
+        api = YouTubeTranscriptApi(proxy_config=proxy_config)
+    else:
+        api = YouTubeTranscriptApi()
     transcript_list = api.list(video_id)
 
     # Bevorzuge manuelle Transkripte, dann automatische
@@ -121,7 +127,16 @@ if run and url:
                 st.error("Kein Transkript für dieses Video verfügbar.")
                 st.stop()
             except Exception as e:
-                st.error(f"Fehler beim Laden des Transkripts: {e}")
+                err_msg = str(e)
+                if "blocking" in err_msg.lower() or "ip" in err_msg.lower() or "cloud" in err_msg.lower():
+                    st.error(
+                        "YouTube blockiert Anfragen aus dieser Cloud-Umgebung.\n\n"
+                        "**Lösung:** Setze die Umgebungsvariable `PROXY_URL` auf einen HTTP-Proxy, "
+                        "z. B. `http://user:pass@proxyhost:port`. "
+                        "Empfehlung: [Webshare.io](https://www.webshare.io/) (kostenloses Kontingent verfügbar)."
+                    )
+                else:
+                    st.error(f"Fehler beim Laden des Transkripts: {e}")
                 st.stop()
 
             st.write("🤖 Claude erstellt die Management Summary...")
