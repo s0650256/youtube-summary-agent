@@ -2,13 +2,19 @@ import os
 import re
 import streamlit as st
 from dotenv import load_dotenv
-from youtube_transcript_api import YouTubeTranscriptApi, NoTranscriptFound, TranscriptsDisabled
-from youtube_transcript_api.proxies import GenericProxyConfig
+import requests
+try:
+    from youtube_transcript_api import YouTubeTranscriptApi, NoTranscriptFound, TranscriptsDisabled
+    from youtube_transcript_api.proxies import GenericProxyConfig
+    _YT_API_AVAILABLE = True
+except ImportError:
+    _YT_API_AVAILABLE = False
 import anthropic
 
 load_dotenv()
 
 ANTHROPIC_API_KEY = os.getenv("ANTHROPIC_API_KEY")
+SUPADATA_API_KEY = os.getenv("SUPADATA_API_KEY")
 
 SUMMARY_PROMPT = """Du bist ein erfahrener Business-Analyst und Kommunikationsexperte.
 Erstelle aus dem folgenden YouTube-Video-Transkript eine ausführliche Management Summary auf Deutsch.
@@ -50,7 +56,26 @@ def extract_video_id(url: str):
     return None
 
 
-def fetch_transcript(video_id: str) -> str:
+def _fetch_via_supadata(video_id: str) -> str:
+    resp = requests.get(
+        "https://api.supadata.ai/v1/youtube/transcript",
+        params={"videoId": video_id, "text": "true"},
+        headers={"x-api-key": SUPADATA_API_KEY},
+        timeout=30,
+    )
+    if resp.status_code == 404:
+        raise ValueError("Kein Transkript für dieses Video verfügbar.")
+    if resp.status_code == 401:
+        raise ValueError("Ungültiger Supadata API-Key.")
+    resp.raise_for_status()
+    data = resp.json()
+    content = data.get("content", "")
+    if not content:
+        raise ValueError("Supadata hat kein Transkript zurückgegeben.")
+    return content if isinstance(content, str) else " ".join(s["text"] for s in content)
+
+
+def _fetch_via_yt_api(video_id: str) -> str:
     proxy_url = os.getenv("PROXY_URL")
     if proxy_url:
         proxy_config = GenericProxyConfig(http_url=proxy_url, https_url=proxy_url)
@@ -58,8 +83,6 @@ def fetch_transcript(video_id: str) -> str:
     else:
         api = YouTubeTranscriptApi()
     transcript_list = api.list(video_id)
-
-    # Bevorzuge manuelle Transkripte, dann automatische
     try:
         transcript = transcript_list.find_manually_created_transcript(["de", "en"])
     except Exception:
@@ -67,9 +90,16 @@ def fetch_transcript(video_id: str) -> str:
             transcript = transcript_list.find_generated_transcript(["de", "en"])
         except Exception:
             transcript = next(iter(transcript_list))
-
     fetched = transcript.fetch()
     return " ".join(entry.text for entry in fetched)
+
+
+def fetch_transcript(video_id: str) -> str:
+    if SUPADATA_API_KEY:
+        return _fetch_via_supadata(video_id)
+    if _YT_API_AVAILABLE:
+        return _fetch_via_yt_api(video_id)
+    raise RuntimeError("Kein Transkript-Dienst konfiguriert. Setze SUPADATA_API_KEY in der .env Datei.")
 
 
 def summarize_with_claude(transcript: str) -> str:
@@ -131,9 +161,8 @@ if run and url:
                 if "blocking" in err_msg.lower() or "ip" in err_msg.lower() or "cloud" in err_msg.lower():
                     st.error(
                         "YouTube blockiert Anfragen aus dieser Cloud-Umgebung.\n\n"
-                        "**Lösung:** Setze die Umgebungsvariable `PROXY_URL` auf einen HTTP-Proxy, "
-                        "z. B. `http://user:pass@proxyhost:port`. "
-                        "Empfehlung: [Webshare.io](https://www.webshare.io/) (kostenloses Kontingent verfügbar)."
+                        "**Lösung:** Trage einen `SUPADATA_API_KEY` in deine `.env` Datei ein "
+                        "(kostenlos unter [supadata.ai](https://supadata.ai))."
                     )
                 else:
                     st.error(f"Fehler beim Laden des Transkripts: {e}")
